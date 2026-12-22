@@ -59,6 +59,7 @@ def test_format_signal_buy() -> None:
     check("تورم بالاتر از انتظار" in text, "fundamental reason must be shown")
     check("ریسک سوم" in text and "ریسک چهارم" not in text, "only first three risks are shown")
     check("نه دستور معامله" in text, "disclaimer must be present")
+    check(text.startswith("#فارکس "), "forex signal must start with the #فارکس tag")
 
 
 def test_format_signal_sell_and_bad_risks() -> None:
@@ -72,6 +73,7 @@ def test_format_signal_sell_and_bad_risks() -> None:
 def test_format_close_messages() -> None:
     t = N.format_close_message({"signal_uid": "U1", "pair": "GBP/USD", "status": "TargetHit", "price": 1.274, "note": "قیمت به هدف رسید"}, "BUY")
     check("🎯" in t and "به هدف رسید" in t and "GBP/USD BUY" in t, "target hit message")
+    check(t.startswith("#فارکس "), "close message must start with the #فارکس tag")
     check("1.274" in t and "U1" in t, "price and uid in close message")
     s = N.format_close_message({"signal_uid": "U2", "pair": "USD/JPY", "status": "Stopped", "price": None, "note": "قیمت به حد ضرر رسید"}, "SELL")
     check("🛑" in s and "USD/JPY SELL" in s, "stopped message")
@@ -120,6 +122,7 @@ def test_sends_signal_and_lifecycle() -> None:
 def test_test_message() -> None:
     msg = N.test_message()
     check("اتصال تلگرام" in msg and "نه دستور معامله" in msg, "test message wording")
+    check(msg.startswith("#فارکس "), "test message carries the forex tag")
 
 
 def test_chat_ids_parsing() -> None:

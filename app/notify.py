@@ -16,6 +16,9 @@ import httpx
 from .analysis.decision import STATUS_FA
 from .config import get_settings
 
+# Hashtag shown on every message so the channel can tell forex apart from crypto.
+FOREX_TAG = "#فارکس"
+
 CLOSE_EMOJI: dict[str, str] = {
     "TargetHit": "🎯",
     "Stopped": "🛑",
@@ -69,7 +72,7 @@ def format_signal_message(sig: dict) -> str:
     arrow = "🟢" if sig["direction"] == "BUY" else "🔴"
     side = "خرید (BUY)" if sig["direction"] == "BUY" else "فروش (SELL)"
     lines = [
-        f"{arrow} سیگنال جدید: {sig['pair']} — {side}",
+        f"{FOREX_TAG} {arrow} سیگنال جدید: {sig['pair']} — {side}",
         f"درجه {sig['grade']} | اطمینان {sig['confidence']:.2f} | R:R {sig['risk_reward']}",
         f"ورود: {sig['entry_low']} تا {sig['entry_high']}",
         f"حد ضرر: {sig['stop_loss']}",
@@ -97,7 +100,7 @@ def format_close_message(change: dict, direction: str | None = None) -> str:
     price_txt = f" | قیمت {price}" if price is not None else ""
     side = f" {direction}" if direction else ""
     lines = [
-        f"{emoji} {change.get('pair')}{side} → {status_fa}{price_txt}",
+        f"{FOREX_TAG} {emoji} {change.get('pair')}{side} → {status_fa}{price_txt}",
         f"شناسه: {change.get('signal_uid')}",
     ]
     if change.get("note"):
@@ -138,7 +141,7 @@ def notify_decisions(conn: sqlite3.Connection | None, decisions: dict, sender=No
 
 def test_message() -> str:
     return (
-        "✅ اتصال تلگرام برقرار شد.\n"
+        f"{FOREX_TAG} ✅ اتصال تلگرام برقرار شد.\n"
         "از این پس سیگنال‌های جدید و بسته‌شدن سیگنال‌ها (هدف/حد ضرر/انقضا) به همین‌جا فرستاده می‌شود.\n"
         "این پیام پیشنهاد تحلیلی است، نه دستور معامله."
     )
