@@ -7,6 +7,11 @@ on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+    inputs:
+      test_telegram:
+        description: "ارسال پیام تست تلگرام"
+        required: false
+        default: "false"
 
 # اگر اجرای قبلی طول کشید، اجرای بعدی پشت آن صف می‌شود و هم‌زمان روی دیتابیس نمی‌نویسند.
 concurrency:
@@ -53,6 +58,10 @@ jobs:
         run: |
           set -o pipefail
           python -m app.cli run 2>&1 | tee run.log
+
+      - name: تست تلگرام (فقط اجرای دستی با گزینه test_telegram)
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.test_telegram == 'true' }}
+        run: python -m app.cli telegram-test
 
       - name: نمایش گزارش در صفحه اجرا
         if: always()

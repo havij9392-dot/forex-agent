@@ -14,6 +14,7 @@ from .backtest.report import format_backtest_report
 from .collectors.calendar import collect_calendar_history
 from .collectors.macro import collect_macro_history
 from .db import audit, connect, init_db
+from .notify import notify_decisions, send_telegram, telegram_enabled, test_message
 from .pipeline.run_collect import run_all
 from .util import iso, utcnow
 
@@ -99,12 +100,31 @@ def _print_decisions(result: dict) -> None:
             print(f"      ورود {sig['entry_low']}–{sig['entry_high']} | SL {sig['stop_loss']} | TP {sig['take_profit']} | R:R {sig['risk_reward']} | درجه {sig['grade']} | تا {sig['expires_at']}")
 
 
+def _print_notify(note: dict) -> None:
+    if not note.get("enabled"):
+        print("هشدار تلگرام: تنظیم نشده (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID خالی است)")
+    elif note.get("sent") or note.get("failed"):
+        print(f"هشدار تلگرام: ارسال‌شده {note['sent']} | ناموفق {note['failed']}")
+    else:
+        print("هشدار تلگرام: پیامی برای ارسال نبود")
+
+
+def cmd_telegram_test(_args: argparse.Namespace) -> int:
+    if not telegram_enabled():
+        print("تلگرام تنظیم نشده است: TELEGRAM_BOT_TOKEN و TELEGRAM_CHAT_ID را در .env یا Secrets بگذارید.")
+        return 1
+    ok = send_telegram(test_message())
+    print("پیام تست تلگرام ارسال شد." if ok else "ارسال پیام تست ناموفق بود (توکن/چت‌آیدی یا دسترسی شبکه را بررسی کنید).")
+    return 0 if ok else 1
+
+
 def cmd_decide(_args: argparse.Namespace) -> int:
     conn = connect()
     init_db(conn)
     result = run_decisions(conn)
-    conn.close()
     _print_decisions(result)
+    _print_notify(notify_decisions(conn, result))
+    conn.close()
     return 0
 
 
@@ -119,6 +139,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     print()
     decisions = run_decisions(conn)
     _print_decisions(decisions)
+    _print_notify(notify_decisions(conn, decisions))
     print()
     print(build_report(conn))
     conn.close()
@@ -202,6 +223,8 @@ def main() -> int:
     p_run.set_defaults(func=cmd_run)
 
     sub.add_parser("decide", help="اجرای موتور تصمیم و به‌روزرسانی سیگنال‌ها").set_defaults(func=cmd_decide)
+
+    sub.add_parser("telegram-test", help="ارسال یک پیام تست به تلگرام برای بررسی اتصال").set_defaults(func=cmd_telegram_test)
 
     p_hist = sub.add_parser("history", help="گرفتن تقویم اقتصادی گذشته (با نتیجه واقعی) برای بک‌تست")
     p_hist.add_argument("--days", type=int, default=190, help="چند روز گذشته (پیش‌فرض ۱۹۰)")
