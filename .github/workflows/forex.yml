@@ -1,0 +1,83 @@
+name: forex-bot
+
+# هر ۱۵ دقیقه، در دقیقه‌های ۷، ۲۲، ۳۷ و ۵۲ (نه سر ساعت، چون GitHub سر ساعت شلوغ است و تأخیر می‌اندازد).
+# اگر مخزن را Private بسازید، این خط را به  "17 * * * *"  (هر ساعت) تغییر دهید تا در سهمیه رایگان
+# ۲۰۰۰ دقیقه‌ای ماهانه GitHub Free بمانید. در مخزن Public اجرا نامحدود و رایگان است.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+# اگر اجرای قبلی طول کشید، اجرای بعدی پشت آن صف می‌شود و هم‌زمان روی دیتابیس نمی‌نویسند.
+concurrency:
+  group: forex-bot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+      GROQ_MODEL: ${{ secrets.GROQ_MODEL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: دریافت کد
+        uses: actions/checkout@v4
+
+      - name: نصب پایتون
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: "pip"
+
+      - name: نصب کتابخانه‌ها
+        run: pip install -r requirements.txt
+
+      - name: بازیابی دیتابیس از شاخه data
+        run: |
+          mkdir -p data
+          if git fetch --depth=1 origin data 2>/dev/null; then
+            git show FETCH_HEAD:data/forex.db > data/forex.db
+            echo "دیتابیس بازیابی شد: $(du -h data/forex.db | cut -f1)"
+          else
+            echo "شاخه data وجود ندارد؛ اولین اجرا با دیتابیس خالی شروع می‌شود."
+          fi
+
+      - name: اجرای خط تولید (جمع‌آوری + تحلیل + تصمیم + گزارش)
+        run: |
+          set -o pipefail
+          python -m app.cli run 2>&1 | tee run.log
+
+      - name: نمایش گزارش در صفحه اجرا
+        if: always()
+        run: |
+          {
+            echo "### گزارش فارسی آخرین اجرا"
+            echo '```'
+            tail -n 300 run.log 2>/dev/null || echo "خروجی ثبت نشد"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: ذخیره دیتابیس در شاخه data
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -s data/forex.db ]; then echo "دیتابیسی برای ذخیره نیست"; exit 0; fi
+          python -c "import sqlite3; c=sqlite3.connect('data/forex.db'); c.execute('PRAGMA wal_checkpoint(TRUNCATE)'); c.close()"
+          rm -rf /tmp/data-branch && mkdir -p /tmp/data-branch/data
+          cp data/forex.db /tmp/data-branch/data/forex.db
+          cd /tmp/data-branch
+          git init -q
+          git config user.name "forex-bot"
+          git config user.email "forex-bot@users.noreply.github.com"
+          git add -f data/forex.db
+          git commit -q -m "data $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" HEAD:data
+          echo "دیتابیس در شاخه data ذخیره شد."
