@@ -1,6 +1,8 @@
 """Telegram alerts for new and closed signals (optional, free).
 
 Configure with TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID (env vars or .env).
+TELEGRAM_CHAT_ID can hold several destinations separated by commas, e.g. a
+private chat plus a channel: "6090974409,-1001234567890".
 When they are missing, every function here is a silent no-op so the pipeline
 keeps working exactly as before.
 """
@@ -22,19 +24,20 @@ CLOSE_EMOJI: dict[str, str] = {
 }
 
 
+def chat_ids(raw: str | None = None) -> list[str]:
+    """Split TELEGRAM_CHAT_ID into individual destination ids (chat and/or channels)."""
+    text = get_settings().telegram_chat_id if raw is None else raw
+    return [part.strip() for part in (text or "").split(",") if part.strip()]
+
+
 def telegram_enabled() -> bool:
     s = get_settings()
-    return bool(s.telegram_bot_token and s.telegram_chat_id)
+    return bool(s.telegram_bot_token and chat_ids())
 
 
-def send_telegram(text: str, timeout: float = 15.0) -> bool:
-    """Send one plain-text message. Returns True on success, never raises."""
-    s = get_settings()
-    if not (s.telegram_bot_token and s.telegram_chat_id):
-        return False
-    url = f"https://api.telegram.org/bot{s.telegram_bot_token}/sendMessage"
+def _send_one(url: str, chat_id: str, text: str, timeout: float) -> bool:
     payload = {
-        "chat_id": s.telegram_chat_id,
+        "chat_id": chat_id,
         "text": text[:4090],
         "disable_web_page_preview": True,
     }
@@ -46,6 +49,20 @@ def send_telegram(text: str, timeout: float = 15.0) -> bool:
         except Exception:  # noqa: BLE001
             pass
     return False
+
+
+def send_telegram(text: str, timeout: float = 15.0) -> bool:
+    """Send one plain-text message to every configured destination.
+
+    Returns True only when every destination accepted the message; never raises.
+    """
+    s = get_settings()
+    ids = chat_ids()
+    if not (s.telegram_bot_token and ids):
+        return False
+    url = f"https://api.telegram.org/bot{s.telegram_bot_token}/sendMessage"
+    results = [_send_one(url, cid, text, timeout) for cid in ids]
+    return all(results)
 
 
 def format_signal_message(sig: dict) -> str:

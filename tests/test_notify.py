@@ -122,10 +122,47 @@ def test_test_message() -> None:
     check("اتصال تلگرام" in msg and "نه دستور معامله" in msg, "test message wording")
 
 
+def test_chat_ids_parsing() -> None:
+    check(N.chat_ids("6090974409") == ["6090974409"], "single chat id")
+    check(N.chat_ids("6090974409, -1001234567890") == ["6090974409", "-1001234567890"], "chat + channel")
+    check(N.chat_ids("  -1001234567890 ,, ") == ["-1001234567890"], "spaces and empty parts ignored")
+    check(N.chat_ids("") == [], "empty string gives no ids")
+
+
+def test_send_telegram_fans_out() -> None:
+    os.environ["TELEGRAM_BOT_TOKEN"] = "dummy-token"
+    os.environ["TELEGRAM_CHAT_ID"] = "111, -100222"
+    calls: list[str] = []
+
+    class FakeResp:
+        status_code = 200
+
+        def json(self):
+            return {"ok": True, "result": {"message_id": 1}}
+
+    def fake_post(url, json=None, timeout=None):  # noqa: A002
+        calls.append(json["chat_id"])
+        return FakeResp()
+
+    original = N.httpx.post
+    N.httpx.post = fake_post
+    try:
+        check(N.telegram_enabled() is True, "enabled with token and two destinations")
+        ok = N.send_telegram("سلام")
+        check(ok is True and calls == ["111", "-100222"], "message is sent to chat and channel")
+        calls.clear()
+        N.httpx.post = lambda url, json=None, timeout=None: (_ for _ in ()).throw(RuntimeError("net down"))
+        check(N.send_telegram("سلام") is False, "network errors are swallowed and reported as failure")
+    finally:
+        N.httpx.post = original
+        clear_telegram_env()
+
+
 def main() -> int:
     tests = [
         test_format_signal_buy, test_format_signal_sell_and_bad_risks, test_format_close_messages,
         test_disabled_without_credentials, test_sends_signal_and_lifecycle, test_test_message,
+        test_chat_ids_parsing, test_send_telegram_fans_out,
     ]
     failed = 0
     for t in tests:
