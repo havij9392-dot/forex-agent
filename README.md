@@ -249,3 +249,34 @@ forex-agent/
 - اولین اجرا با دیتابیس خالی شروع می‌شود (تقویم جاری، نرخ‌های ۱۸۰ روز اخیر ECB، BIS، قیمت‌ها و اخبار را خودش جمع می‌کند)؛ چند اجرای اول طبیعی است که بیشتر تصمیم‌ها `NO_EVIDENCE` باشند.
 - دیتابیس ۴ ساله محلی (۵۴ مگابایت، برای بک‌تست) به ابر منتقل نمی‌شود؛ نسخه ابری فقط داده زنده را نگه می‌دارد.
 - کلید Groq و سایر کلیدها فقط در GitHub Secrets هستند؛ در مخزن Public چیزی از آن‌ها دیده نمی‌شود.
+
+### ۷-۱) اگر زمان‌بند GitHub دیر یا قطع اجرا کرد — تریگر بیرونی رایگان
+
+**تجربه واقعی:** زمان‌بند داخلی GitHub روی حساب‌های رایگان قابل‌اعتماد نیست. در مخزن قبلی همین حساب (`crypto-signal-bot`) با کرون هر ۳۰ دقیقه، روزی فقط ۱ تا ۶ اجرا ثبت شده (به‌جای ۴۸ اجرا) و در مخزن `forex-agent` هم در یک ساعت اول هیچ اجرای زمان‌بندی‌شده‌ای نیامد. علت: GitHub در ساعات شلوغ اجراهای زمان‌بندی‌شده را عقب می‌اندازد یا حذف می‌کند. در عوض اجرای **دستی/API** (workflow_dispatch) همیشه بلافاصله شروع می‌شود.
+
+**راه‌حل رایگان:** یک سرویس کرون بیرونی (cron-job.org) هر ۱۵ دقیقه فقط یک درخواست «اجرا شو» به GitHub می‌فرستد؛ خودِ اجرا (کد، دیتابیس، کلید Groq) همان داخل GitHub Actions می‌ماند و چیزی از کد عوض نمی‌شود.
+
+**قدم ۱ — ساخت توکن محدود (فقط برای همین مخزن):**
+1. GitHub → عکس پروفایل → `Settings` → `Developer settings` → `Personal access tokens` → `Fine-grained tokens` → `Generate new token`.
+2. نام: `forex-cron`؛ Expiration: مثلاً ۱ سال (یا No expiration).
+3. `Repository access` → `Only select repositories` → فقط `forex-agent`.
+4. `Permissions` → `Repository permissions` → `Actions` → `Read and write`.
+5. `Generate token` و کپی (فقط یک بار نشان داده می‌شود).
+
+**قدم ۲ — ساخت کرون در cron-job.org (رایگان، بدون کارت):**
+1. ثبت‌نام در `https://cron-job.org` (فقط ایمیل).
+2. `Create cronjob` و این مقادیر:
+   - Title: `forex-bot`
+   - URL: `https://api.github.com/repos/havij9392-dot/forex-agent/actions/workflows/forex.yml/dispatches`
+   - Method: `POST`
+   - Headers:
+     - `Authorization: Bearer <توکن قدم ۱>`
+     - `Accept: application/vnd.github+json`
+     - `X-GitHub-Api-Version: 2022-11-28`
+     - `Content-Type: application/json`
+   - Body: `{"ref":"main"}`
+   - Schedule: `Every 15 minutes`
+3. ذخیره و `Test run` → پاسخ باید `204` باشد (یعنی «اجرا شد»).
+4. در تب History پاسخ‌ها و در GitHub تب Actions اجراهای جدید با نوع `workflow_dispatch` دیده می‌شوند.
+
+**نکته‌ها:** اگر توکن منقضی یا حذف شود پاسخ `401/403` می‌آید و باید توکن جدید بسازید و هدر را عوض کنید. کرون داخلی GitHub در `forex.yml` به‌عنوان پشتیبان می‌ماند (چون `concurrency` جلوی اجرای هم‌زمان را می‌گیرد، ضرری ندارد). اگر کارت بانکی دارید، جایگزین بدون این‌همه تکه‌تکه: ماشین مجازی رایگان همیشگی Oracle Cloud Always Free یا Google Cloud e2-micro که همین کد پایتون را با کرون لینوکسی هر ۱۵ دقیقه اجرا می‌کند (راه‌اندازی فنی‌تر است).
